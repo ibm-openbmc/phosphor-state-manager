@@ -22,6 +22,7 @@ sdbusplus::async::task<bool> SyncInterfaceImpl::doFullSync()
 
     try
     {
+        fullSyncInProgress = true;
         fullSyncComplete = false;
 
         co_await lookupService();
@@ -34,8 +35,6 @@ sdbusplus::async::task<bool> SyncInterfaceImpl::doFullSync()
         co_await sync.disable_sync(false);
 
         status = co_await sync.full_sync_status();
-
-        fullSyncInProgress = true;
         if (status != SyncStatus::FullSyncInProgress)
         {
             lg2::info("Starting full sync and waiting for completion");
