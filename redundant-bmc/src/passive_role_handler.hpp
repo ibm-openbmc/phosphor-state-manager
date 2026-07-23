@@ -183,7 +183,7 @@ class PassiveRoleHandler : public RoleHandler
      * @brief Does a full sync and then enables the sync health watch
      *
      * If a full sync has already been done since sync was last stopped,
-     * it will skip it.
+     * or one is currently in progress, it will skip it.
      **/
     sdbusplus::async::task<> startSync();
 
