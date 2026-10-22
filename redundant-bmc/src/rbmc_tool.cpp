@@ -5,6 +5,7 @@
 #include "persistent_data.hpp"
 #include "redundancy.hpp"
 #include "services_impl.hpp"
+#include "sibling_impl.hpp"
 #include "sibling_reset_impl.hpp"
 #include "system_state.hpp"
 #include "types.hpp"
@@ -16,6 +17,7 @@
 #include <phosphor-logging/lg2.hpp>
 #include <xyz/openbmc_project/BmcPairing/BmcPairing/client.hpp>
 #include <xyz/openbmc_project/Control/Failover/client.hpp>
+#include <xyz/openbmc_project/Software/BootSide/client.hpp>
 #include <xyz/openbmc_project/Software/Version/client.hpp>
 #include <xyz/openbmc_project/State/BMC/Redundancy/client.hpp>
 #include <xyz/openbmc_project/State/BMC/client.hpp>
@@ -33,6 +35,7 @@ using BMCState = sdbusplus::client::xyz::openbmc_project::state::BMC<>;
 using Role = Redundancy::Role;
 using Failover = sdbusplus::client::xyz::openbmc_project::control::Failover<>;
 using Version = sdbusplus::client::xyz::openbmc_project::software::Version<>;
+using BootSide = sdbusplus::client::xyz::openbmc_project::software::BootSide<>;
 using Pairing =
     sdbusplus::client::xyz::openbmc_project::bmc_pairing::BmcPairing<>;
 using PeerConnectionStatus = sdbusplus::common::xyz::openbmc_project::
@@ -49,6 +52,8 @@ const auto localBMCPath =
 const auto siblingBMCPath =
     sdbusplus::object_path{Redundancy::namespace_path::value} /
     Redundancy::namespace_path::sibling_bmc;
+
+constexpr auto softwareBMCPath = "/xyz/openbmc_project/software/bmc";
 
 template <typename T>
 void printParam(std::string key, const T& value)
@@ -309,6 +314,21 @@ sdbusplus::async::task<> getLocalBMCInfo(sdbusplus::async::context& ctx,
 
         try
         {
+            auto bootSideService = co_await rbmc::util::getService(
+                ctx, softwareBMCPath, BootSide::interface);
+            auto bootSide = co_await BootSide(ctx)
+                                .service(bootSideService)
+                                .path(softwareBMCPath)
+                                .current_boot_side();
+            output["Current Boot Side"] = getPDIEnumString(bootSide);
+        }
+        catch (const std::exception& e)
+        {
+            output["Current Boot Side"] = "Unknown";
+        }
+
+        try
+        {
             auto pairingProps = co_await Pairing(ctx)
                                     .service(pairingService)
                                     .path(Pairing::instance_path)
@@ -387,6 +407,19 @@ sdbusplus::async::task<> getLocalBMCInfo(sdbusplus::async::context& ctx,
     }
 }
 
+/**
+ * @brief Returns a property value from the sibling's interface map.
+ *
+ * Throws if the interface or property is missing, or has a different type.
+ */
+template <typename T>
+const T& getSiblingProp(const rbmc::SiblingImpl::InterfaceMap& interfaces,
+                        const std::string& interface,
+                        const std::string& property)
+{
+    return std::get<T>(interfaces.at(interface).at(property));
+}
+
 // NOLINTNEXTLINE
 sdbusplus::async::task<> getSiblingBMCInfo(sdbusplus::async::context& ctx,
                                            bool extended,
@@ -394,39 +427,48 @@ sdbusplus::async::task<> getSiblingBMCInfo(sdbusplus::async::context& ctx,
 {
     try
     {
-        auto rProps = co_await Redundancy(ctx)
-                          .service(siblingService)
-                          .path(siblingBMCPath.str)
-                          .properties();
+        auto objectManager =
+            sdbusplus::async::proxy()
+                .service(siblingService)
+                .path(Redundancy::namespace_path::value)
+                .interface("org.freedesktop.DBus.ObjectManager");
 
-        output["Role"] = getPDIEnumString(rProps.role);
+        auto objects =
+            co_await objectManager.call<rbmc::SiblingImpl::ManagedObjects>(
+                ctx, "GetManagedObjects");
+
+        const auto& interfaces = objects.at(siblingBMCPath);
+
+        output["Role"] = getPDIEnumString(
+            getSiblingProp<Role>(interfaces, Redundancy::interface, "Role"));
 
         if (!extended)
         {
             co_return;
         }
 
-        auto fwVersion = co_await Version(ctx)
-                             .service(siblingService)
-                             .path(siblingBMCPath.str)
-                             .version();
+        output["Redundancy Enabled"] = getSiblingProp<bool>(
+            interfaces, Redundancy::interface, "RedundancyEnabled");
 
-        auto state = co_await BMCState(ctx)
-                         .service(siblingService)
-                         .path(siblingBMCPath.str)
-                         .current_bmc_state();
+        output["Failovers Allowed"] = getSiblingProp<bool>(
+            interfaces, Redundancy::interface, "FailoversAllowed");
 
-        auto pairingProps = co_await Pairing(ctx)
-                                .service(siblingService)
-                                .path(siblingBMCPath.str)
-                                .properties();
+        output["Host Failovers Allowed"] = getSiblingProp<bool>(
+            interfaces, Redundancy::interface, "HostFailoversAllowed");
 
-        output["Redundancy Enabled"] = rProps.redundancy_enabled;
-        output["Failovers Allowed"] = rProps.failovers_allowed;
-        output["Host Failovers Allowed"] = rProps.host_failovers_allowed;
-        output["BMC State"] = getPDIEnumString(state);
-        output["FW Version Hash"] = fwVersion;
-        output["Paired"] = pairingProps.paired;
+        output["BMC State"] =
+            getPDIEnumString(getSiblingProp<rbmc::Sibling::BMCState>(
+                interfaces, BMCState::interface, "CurrentBMCState"));
+
+        output["FW Version Hash"] = getSiblingProp<std::string>(
+            interfaces, Version::interface, "Version");
+
+        output["Current Boot Side"] =
+            getPDIEnumString(getSiblingProp<rbmc::Sibling::BootSides>(
+                interfaces, BootSide::interface, "CurrentBootSide"));
+
+        output["Paired"] =
+            getSiblingProp<bool>(interfaces, Pairing::interface, "Paired");
     }
     catch (const std::exception& e)
     {
