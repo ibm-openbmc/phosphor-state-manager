@@ -95,6 +95,25 @@ class RedundancyMgr
         failoverInProgress = false;
     }
 
+    /**
+     * @brief Update the 'redundancy off at runtime' data.
+     *
+     * @param[in] valid - If the value is valid or not.
+     * @param[in] off - The value, if redundancy is off or not.
+     */
+    static void setRedundancyOffAtRuntime(bool valid, bool off);
+
+    /**
+     * @brief Says if Redundancy was off at runtime
+     *
+     * If the value isn't valid, then it won't be off.
+     */
+    static bool isRedundancyOffAtRuntime()
+    {
+        auto [valid, off] = getRedundancyOffAtRuntime();
+        return valid && off;
+    }
+
   private:
     /**
      * @brief Returns the reasons that redundancy cannnot be
@@ -136,30 +155,11 @@ class RedundancyMgr
     void codeUpdateActivationChanged(bool started);
 
     /**
-     * @brief Update the 'redundancy off at runtime' data.
-     *
-     * @param[in] valid - If the value is valid or not.
-     * @param[in] off - The value, if redundancy is off or not.
-     */
-    static void setRedundancyOffAtRuntime(bool valid, bool off);
-
-    /**
      * @brief Returns the 'redundancy off at runtime' values
      *
      * @return If value is valid, and what the value is
      */
     static std::tuple<bool, bool> getRedundancyOffAtRuntime();
-
-    /**
-     * @brief Says if Redundancy was off at runtime
-     *
-     * If the value isn't valid, then it won't be off.
-     */
-    static bool isRedundancyOffAtRuntime()
-    {
-        auto [valid, off] = getRedundancyOffAtRuntime();
-        return valid && off;
-    }
 
     /**
      * @brief Returns if the 'redundancy off at runtime' value is valid.

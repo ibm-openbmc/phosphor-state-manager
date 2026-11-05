@@ -285,6 +285,19 @@ class ActiveRoleHandler : public RoleHandler
     sdbusplus::async::task<> siblingChassisAvailable();
 
     /**
+     * @brief Prepare for the passive BMC to be replaced concurrently
+     *
+     * Called when its chassis goes to not being available.
+     *
+     * Clears the redundancy input that said the passive BMC has
+     * hardware problem if it was set.
+     *
+     * Also clears the flag for redundancy not enabled at runtime,
+     * as part of the replacement will be enabling redundancy again.
+     */
+    static void prepareForBMCConcMaint();
+
+    /**
      * @brief Redundancy manager object
      */
     RedundancyMgr redMgr;

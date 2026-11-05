@@ -26,6 +26,16 @@ RedundancyMgr::RedundancyMgr(sdbusplus::async::context& ctx,
     providers.getServices().addCodeUpdateCallback(
         Role::Active,
         std::bind_front(&RedundancyMgr::codeUpdateActivationChanged, this));
+
+    // These aren't persisted across reboots.
+    for (auto input : {RedundancyInput::BMCConcurrentMaintenance,
+                       RedundancyInput::BMCPathConcurrentMaintenance})
+    {
+        if (util::hasExternalRedundancyInput(input))
+        {
+            util::writeExternalRedundancyInput(input, false);
+        }
+    }
 }
 
 void RedundancyMgr::determineAndSetRedundancy()
@@ -73,18 +83,21 @@ void RedundancyMgr::determineAndSetRedundancy()
         // 2. This is the first time checking redundancy.
         // 3. The manual override to disable redundancy is now off but
         //    was previously on, meaning there is some other reason.
-        // 4. An in progress code update didn't cause it.
-        auto shouldLog = (oldEnabled || firstTime ||
-                          (!manualDisable && wasManuallyDisabled)) &&
-                         !(codeUpdateInProgress && codeMismatchOnly);
+        auto doLog = oldEnabled || firstTime ||
+                     (wasManuallyDisabled && !manualDisable);
 
-        // In single BMC lab mode with a single BMC, then no error
-        // log is necessary.
-        auto suppressedByLabMode =
-            !providers.getSibling().isBMCPresent() &&
-            providers.getServices().isInSingleBMCLabMode();
+        // But don't log if:
+        // 1. An in progress code update is the only reason.
+        // 2. In single BMC lab mode with a single BMC.
+        // 3. Concurrent maintenance is in progress.
+        auto suppressed =
+            (codeUpdateInProgress && codeMismatchOnly) ||
+            (!providers.getSibling().isBMCPresent() &&
+             providers.getServices().isInSingleBMCLabMode()) ||
+            std::ranges::contains(reasons,
+                                  ReasonForNoRedundancy::ConcurrentMaintenance);
 
-        if (shouldLog && !suppressedByLabMode)
+        if (doLog && !suppressed)
         {
             using namespace errors;
             std::string error{error_msg::noRedundancy};
@@ -216,7 +229,10 @@ redundancy::ReasonsForNoRedundancy RedundancyMgr::getNoRedundancyReasons()
         .passiveHWIssue = util::hasExternalRedundancyInput(
             RedundancyInput::PassiveBMCHardwareProblem,
             RedundancyInput::PassiveBMCHostProcessorProblem),
-        .passiveChassisAvailable = services.getSiblingChassisAvailable()};
+        .passiveChassisAvailable = services.getSiblingChassisAvailable(),
+        .concurrentMaintenance = util::hasExternalRedundancyInput(
+            RedundancyInput::BMCConcurrentMaintenance,
+            RedundancyInput::BMCPathConcurrentMaintenance)};
 
     return redundancy::getNoRedundancyReasons(input);
 }

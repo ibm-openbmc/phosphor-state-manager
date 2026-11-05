@@ -42,6 +42,7 @@ struct Input
     bool peerConnected;
     bool passiveHWIssue;
     bool passiveChassisAvailable;
+    bool concurrentMaintenance;
 };
 
 using ReasonsForNoRedundancy = std::vector<ReasonForNoRedundancy>;
