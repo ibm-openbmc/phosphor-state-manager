@@ -1248,6 +1248,255 @@ TEST_F(ManagerTest, BecomeActive_RedundancyOffAtRuntimeStart_RedundancyDisabled)
 }
 
 /**
+ * @brief Test: Concurrently maintain a BMC
+ *
+ * 1. Redundancy is enabled.
+ * 2. The BMCConcurrentMaintenance redundancy input is set, so redundancy is
+ *    disabled.
+ * 3. The sibling chassis goes unavailable and then available again (the BMC
+ *    was replaced in there).  The redundancy input is still set, so redundancy
+ *    stays disabled.
+ * 4. The redundancy input is cleared, so redundancy is enabled again.
+ */
+TEST_F(ManagerTest, ConcurrentMaintenance_FullPath)
+{
+    TestScenarioConfig config{.bmcPosition = 0, .siblingRole = Role::Passive};
+    setupTestScenario(config);
+
+    auto& services = mockProviders->getMockServices();
+    auto& sibling = mockProviders->getMockSibling();
+    auto& syncInterface = mockProviders->getMockSyncInterface();
+
+    EXPECT_CALL(services, acquireFullHardwareAccess()).Times(1);
+    EXPECT_CALL(services,
+                startUnit("obmc-bmc-active.target", activeTargetTimeout))
+        .Times(1);
+
+    // Once at startup, and once when the chassis becomes available again
+    EXPECT_CALL(sibling, waitForSiblingRole()).Times(2);
+    EXPECT_CALL(sibling, waitForBMCSteadyState()).Times(2);
+    EXPECT_CALL(services, waitForPeerConnection(_)).Times(2);
+
+    // Full sync at startup, and again when CM completes
+    // and redundancy is re-enabled.
+    EXPECT_CALL(syncInterface, doFullSync()).Times(2);
+    EXPECT_CALL(syncInterface, disableBackgroundSync()).Times(AtLeast(1));
+
+    // No error log for the redundancy loss due to CM
+    EXPECT_CALL(services, logError(errors::error_msg::noRedundancy,
+                                   errors::Level::Error, _))
+        .Times(0);
+
+    manager =
+        std::make_unique<Manager>(ctx, std::move(mockProviders), hbInterval);
+
+    spawnFunc(
+        [this, &services]() -> sdbusplus::async::task<> {
+            using namespace std::chrono_literals;
+            co_await waitForProgressPoint(
+                ProgressPoint::activeHandlerStartComplete, false);
+
+            // Redundancy starts enabled
+            EXPECT_TRUE(manager->getRedundancyInterface().redundancy_enabled());
+
+            // Set CM so redundancy is disabled
+            manager->setExternalRedundancyInput(
+                RedundancyInput::BMCConcurrentMaintenance, true);
+            co_await waitForRedundancyEnabledValue(false);
+
+            using enum Redundancy::ReasonForNoRedundancy;
+            std::vector expectedReasons{ConcurrentMaintenance};
+
+            EXPECT_EQ(
+                manager->getRedundancyInterface().reasons_for_no_redundancy(),
+                expectedReasons);
+
+            // The chassis goes unavailable after which the BMC would
+            // be replaced.
+            ON_CALL(services, getSiblingChassisAvailable())
+                .WillByDefault(Return(false));
+            services.runSiblingChassisAvailCallback(Role::Active, false);
+
+            expectedReasons.push_back(PassiveBMCChassisNotAvailable);
+            EXPECT_EQ(
+                manager->getRedundancyInterface().reasons_for_no_redundancy(),
+                expectedReasons);
+
+            // Then set it back to available.
+            ON_CALL(services, getSiblingChassisAvailable())
+                .WillByDefault(Return(true));
+            services.runSiblingChassisAvailCallback(Role::Active, true);
+
+            // Need a yield/suspend for determineRedundancyAndSync()
+            co_await sdbusplus::async::sleep_for(ctx, 10ms);
+
+            // CM is still set, so redundancy will still be disabled
+            EXPECT_FALSE(
+                manager->getRedundancyInterface().redundancy_enabled());
+
+            // Clear the redundancy input to indicate CM at the end
+            manager->setExternalRedundancyInput(
+                RedundancyInput::BMCConcurrentMaintenance, false);
+
+            co_await waitForRedundancyEnabledValue(true);
+
+            ctx.request_stop();
+        },
+        ctx);
+}
+
+/**
+ * @brief Test: System has PassiveBMCHardwareProblem and redundancy off at
+ *              runtime set. When the ConcurrentMaintenance input is set and the
+ *              sibling chassis goes to unavailable, PassiveBMCHardwareProblem
+ *              and redundancyOffAtRuntime are cleared.  Then when
+ *              ConcurrentMaintenance completes and the chassis becomes
+ *              available again, redundancy is re-enabled.
+ */
+TEST_F(ManagerTest, ConcurrentMaintenance_ClearsBMCHWProblemAndNoRedAtRuntime)
+{
+    util::writeExternalRedundancyInput(
+        RedundancyInput::PassiveBMCHardwareProblem, true);
+    data::write(data::key::redundancyOffAtRuntime,
+                std::tuple<bool, bool>{true, true});
+
+    TestScenarioConfig config{.bmcPosition = 0, .siblingRole = Role::Passive};
+    setupTestScenario(config);
+
+    auto& services = mockProviders->getMockServices();
+    auto& sibling = mockProviders->getMockSibling();
+    auto& syncInterface = mockProviders->getMockSyncInterface();
+
+    ON_CALL(services, getSystemState())
+        .WillByDefault(Return(SystemState::runtime));
+
+    EXPECT_CALL(services, acquireFullHardwareAccess()).Times(1);
+    EXPECT_CALL(services,
+                startUnit("obmc-bmc-active.target", activeTargetTimeout))
+        .Times(1);
+
+    // Initial startup check, then second check when chassis becomes available
+    EXPECT_CALL(sibling, waitForSiblingRole()).Times(2);
+    EXPECT_CALL(sibling, waitForBMCSteadyState()).Times(2);
+    EXPECT_CALL(services, waitForPeerConnection(_)).Times(2);
+
+    // Redundancy starts disabled, then re-enabled when chassis returns
+    EXPECT_CALL(syncInterface, disableBackgroundSync()).Times(AtLeast(1));
+    EXPECT_CALL(syncInterface, doFullSync()).Times(1);
+
+    // Logged once on startup since redundancy is disabled
+    EXPECT_CALL(services, logError(errors::error_msg::noRedundancy,
+                                   errors::Level::Error, _))
+        .Times(1);
+
+    manager =
+        std::make_unique<Manager>(ctx, std::move(mockProviders), hbInterval);
+
+    spawnFunc(
+        [this, &services]() -> sdbusplus::async::task<> {
+            using namespace std::chrono_literals;
+            co_await waitForProgressPoint(
+                ProgressPoint::activeHandlerStartComplete, false);
+
+            EXPECT_FALSE(
+                manager->getRedundancyInterface().redundancy_enabled());
+
+            using enum Redundancy::ReasonForNoRedundancy;
+            std::vector expectedReasons{RedundancyOffAtRuntimeStart,
+                                        SystemHWConfigIssue};
+            EXPECT_EQ(
+                manager->getRedundancyInterface().reasons_for_no_redundancy(),
+                expectedReasons);
+
+            EXPECT_TRUE(util::hasExternalRedundancyInput(
+                RedundancyInput::PassiveBMCHardwareProblem));
+
+            EXPECT_TRUE(std::get<1>(*data::read<std::tuple<bool, bool>>(
+                data::key::redundancyOffAtRuntime)));
+
+            // Set ConcurrentMaintenance and make chassis unavailable
+            // for the BMC removal.
+            manager->setExternalRedundancyInput(
+                RedundancyInput::BMCConcurrentMaintenance, true);
+
+            // Yield/suspend for the spawn() that runs
+            co_await sdbusplus::async::sleep_for(ctx, 10ms);
+
+            // CM is the first reason now
+            expectedReasons.insert(expectedReasons.begin(),
+                                   ConcurrentMaintenance);
+            EXPECT_EQ(
+                manager->getRedundancyInterface().reasons_for_no_redundancy(),
+                expectedReasons);
+
+            ON_CALL(services, getSiblingChassisAvailable())
+                .WillByDefault(Return(false));
+            services.runSiblingChassisAvailCallback(Role::Active, false);
+
+            // When chassis went to not available, the redundancy input
+            // should have been cleared.
+            EXPECT_FALSE(util::hasExternalRedundancyInput(
+                RedundancyInput::PassiveBMCHardwareProblem));
+
+            // And also the redundancy off at runtime flag...
+            EXPECT_FALSE(std::get<1>(*data::read<std::tuple<bool, bool>>(
+                data::key::redundancyOffAtRuntime)));
+
+            // Down to these 2 reasons
+            expectedReasons = {ConcurrentMaintenance,
+                               PassiveBMCChassisNotAvailable};
+            EXPECT_EQ(
+                manager->getRedundancyInterface().reasons_for_no_redundancy(),
+                expectedReasons);
+
+            // Replacement BMC chassis becomes available again
+            ON_CALL(services, getSiblingChassisAvailable())
+                .WillByDefault(Return(true));
+            services.runSiblingChassisAvailCallback(Role::Active, true);
+
+            // Need a yield/suspend for determineRedundancyAndSync()
+            co_await sdbusplus::async::sleep_for(ctx, 10ms);
+
+            // CM is complete
+            manager->setExternalRedundancyInput(
+                RedundancyInput::BMCConcurrentMaintenance, false);
+
+            // Wait for redundancy to be re-enabled
+            co_await waitForRedundancyEnabledValue(true);
+            ctx.request_stop();
+        },
+        ctx);
+}
+
+/**
+ * @brief Test: The CM redundancy inputs are cleared on startup.
+ */
+TEST_F(ManagerTest, ConcurrentMaintenance_ClearedOnStartup)
+{
+    util::writeExternalRedundancyInput(
+        RedundancyInput::BMCConcurrentMaintenance, true);
+    util::writeExternalRedundancyInput(
+        RedundancyInput::BMCPathConcurrentMaintenance, true);
+
+    ASSERT_TRUE(util::hasExternalRedundancyInput(
+        RedundancyInput::BMCConcurrentMaintenance));
+    ASSERT_TRUE(util::hasExternalRedundancyInput(
+        RedundancyInput::BMCPathConcurrentMaintenance));
+
+    TestScenarioConfig config{.bmcPosition = 0, .siblingRole = Role::Passive};
+    setupTestScenario(config);
+
+    setupActiveBMCWithAliveSiblingExpects();
+
+    createManagerAndRun(ProgressPoint::activeHandlerStartComplete);
+
+    EXPECT_FALSE(util::hasExternalRedundancyInput(
+        RedundancyInput::BMCConcurrentMaintenance));
+    EXPECT_FALSE(util::hasExternalRedundancyInput(
+        RedundancyInput::BMCPathConcurrentMaintenance));
+}
+
+/**
  * @brief Test: Redundancy disabled due to code version mismatch, with no
  *              code update in progress.
  */

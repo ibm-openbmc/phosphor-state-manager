@@ -25,7 +25,8 @@ TEST(RedundancyTest, NoRedundancyReasonsTest)
         .syncFailed = false,
         .peerConnected = true,
         .passiveHWIssue = false,
-        .passiveChassisAvailable = true};
+        .passiveChassisAvailable = true,
+        .concurrentMaintenance = false};
 
     // Nothing stopping redundancy
     {
@@ -171,6 +172,16 @@ TEST(RedundancyTest, NoRedundancyReasonsTest)
         auto reasons = getNoRedundancyReasons(input);
         ASSERT_EQ(reasons.size(), 1);
         EXPECT_EQ(*reasons.begin(), SystemHWConfigIssue);
+    }
+
+    // Concurrent Maintenance
+    {
+        auto input = golden;
+        input.concurrentMaintenance = true;
+
+        auto reasons = getNoRedundancyReasons(input);
+        ASSERT_EQ(reasons.size(), 1);
+        EXPECT_EQ(*reasons.begin(), ConcurrentMaintenance);
     }
 
     // Passive Chassis not available

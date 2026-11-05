@@ -181,6 +181,44 @@ If redundancy was enabled when called, it will immediately be disabled, and
 remain so until the next time the host is powered off, at which point this input
 will be cleared and redundancy calculated again.
 
+### Concurrent Maintenance
+
+Concurrent maintenance is the process of replacing hardware while the system is
+at runtime. There are two types that this code cares about:
+
+- Passive BMC
+- Hardware in the path to the passive BMC such that contact will be lost with
+  the passive BMC while it's being replaced.
+
+The code is told about these cases using the `BMCConcurrentMaintenance` and
+`BMCPathConcurrentMaintenance`
+[redundancy inputs](#another-application-needs-to-disable-redundancy).
+
+Either input being set will add `ConcurrentMaintenance` to the
+`ReasonsForNoRedundancy` list and disable redundancy to prepare for the replace.
+No error log is created for the redundancy loss during CM.
+
+These are not persisted across reboots.
+
+#### Typical flow
+
+1. The external application sets `BMCConcurrentMaintenance` via
+   `SetRedundancyInput`. Redundancy is immediately disabled if it isn't already.
+2. The passive BMC chassis gets set to unavailable by an external application
+   before the BMC is physically removed.
+3. For BMC CM, the `PassiveBMCHardwareProblem` redundancy input and the
+   "redundancy off at runtime" indication would both be cleared at this point,
+   since there will be a new BMC and redundancy can be re-enabled at the end.
+4. The chassis becomes available again once the new BMC is installed. The code
+   re-evaluates redundancy but it remains disabled while
+   `BMCConcurrentMaintenance` is still set.
+5. The external application clears `BMCConcurrentMaintenance`. Redundancy is
+   re-evaluated and re-enabled if all other conditions are met.
+
+This depends on the
+[passive chassis availability functionality](#passive-bmcs-chassis-availability-state-changes)
+being enabled if step 3 is needed above.
+
 ### Single BMC Lab Mode
 
 There is a lab mode to make the code only expect a single BMC. If the file
