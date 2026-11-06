@@ -103,6 +103,41 @@ TEST_F(PersistentDataTest, RemoveTest)
     data::remove("Blah");
 }
 
+TEST_F(PersistentDataTest, RemoveMultipleTest)
+{
+    data::write("Role", Role::Active);
+    data::write("Bool", true);
+    data::write("String", std::string{"String"});
+    data::write("Int", 5);
+
+    // Remove two present keys and one that isn't there
+    data::remove({"Role", "String", "Blah"});
+
+    EXPECT_EQ(data::read<Role>("Role"), std::nullopt);
+    EXPECT_EQ(data::read<std::string>("String"), std::nullopt);
+    EXPECT_EQ(data::read<bool>("Bool"), true);
+    EXPECT_EQ(data::read<int>("Int"), 5);
+
+    // None found
+    data::remove({"Blah", "Blah2"});
+    EXPECT_EQ(data::read<bool>("Bool"), true);
+    EXPECT_EQ(data::read<int>("Int"), 5);
+
+    // Two keys, both present
+    data::remove({"Bool", "Int"});
+    EXPECT_EQ(data::read<bool>("Bool"), std::nullopt);
+    EXPECT_EQ(data::read<int>("Int"), std::nullopt);
+
+    // One key in braces
+    data::write("C", 3);
+    data::remove({"C"});
+    EXPECT_EQ(data::read<int>("C"), std::nullopt);
+
+    // No file
+    std::filesystem::remove(data::dataFile());
+    data::remove({"Role", "Bool"});
+}
+
 TEST_F(PersistentDataTest, FailoverLogTest)
 {
     using Requester =
