@@ -51,25 +51,14 @@ PassiveRoleHandler::PassiveRoleHandler(sdbusplus::async::context& ctx,
 
     try
     {
-        // This is only valid on the active BMC
-        data::remove(data::key::redundancyOffAtRuntime);
+        // These are only valid on the active BMC
+        data::remove({data::key::redundancyOffAtRuntime,
+                      data::key::codeUpdateInProgress});
     }
     catch (const std::exception& e)
     {
         lg2::error(
-            "Failed while removing RedundancyOffAtRuntime saved value: {ERROR}",
-            "ERROR", e);
-    }
-
-    try
-    {
-        // This is only valid on the active BMC
-        data::remove(data::key::codeUpdateInProgress);
-    }
-    catch (const std::exception& e)
-    {
-        lg2::error(
-            "Failed while removing CodeUpdateInProgress saved value: {ERROR}",
+            "Failed clearing the RedundancyOffAtRuntime/CodeUpdateInProgress fields: {ERROR}",
             "ERROR", e);
     }
 

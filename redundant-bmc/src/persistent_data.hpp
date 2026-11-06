@@ -6,8 +6,9 @@
 #include <xyz/openbmc_project/State/BMC/Redundancy/common.hpp>
 
 #include <filesystem>
+#include <initializer_list>
 #include <optional>
-#include <set>
+#include <string_view>
 
 namespace data
 {
@@ -153,6 +154,17 @@ std::optional<T> read(std::string_view name)
  * @param[in] name - The key for the entry to remove
  */
 void remove(std::string_view name);
+
+/**
+ * @brief Remove multiple entries from the file, like:
+ *        data::remove({key::role, key::hostOff});
+ *
+ * The file is read once, and is only written (once) if
+ * at least one of the keys was found.
+ *
+ * @param[in] names - The keys for the entries to remove
+ */
+void remove(std::initializer_list<std::string_view> names);
 
 /**
  * @brief Log the requester and timestamp of a failover.

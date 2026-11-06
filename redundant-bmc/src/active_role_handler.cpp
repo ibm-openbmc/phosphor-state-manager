@@ -28,26 +28,16 @@ ActiveRoleHandler::ActiveRoleHandler(
         ctx, providers.getWaitTracker(),
         std::bind_front(&ActiveRoleHandler::peerConnectionCritical, this))
 {
-    // This is only valid on the passive BMC
+    // These are only valid on the passive BMC
     try
     {
-        data::remove(data::key::passiveError);
+        data::remove({data::key::passiveError, data::key::codeUpdateFOMode});
     }
     catch (const std::exception& e)
     {
-        lg2::error("Failed clearing the PassiveDueToError field: {ERROR}",
-                   "ERROR", e);
-    }
-
-    // This is only valid on the passive BMC
-    try
-    {
-        data::remove(data::key::codeUpdateFOMode);
-    }
-    catch (const std::exception& e)
-    {
-        lg2::error("Failed clearing the CodeUpdateFOMode field: {ERROR}",
-                   "ERROR", e);
+        lg2::error(
+            "Failed clearing the PassiveDueToError/CodeUpdateFOMode fields: {ERROR}",
+            "ERROR", e);
     }
 }
 
