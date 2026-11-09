@@ -18,7 +18,17 @@ RoleInfo determineRole(const Input& input)
     // Must check this before any other sibling fields
     if (!input.siblingAlive)
     {
-        result = {Role::Active, RoleReason::siblingNotAlive};
+        // With a CM in progress the sibling may just have its cables
+        // removed, so stay passive so that it can continue when they
+        // are reconnected.
+        if (input.cmInProgress)
+        {
+            result = {Role::Passive, RoleReason::cmInProgress};
+        }
+        else
+        {
+            result = {Role::Active, RoleReason::siblingNotAlive};
+        }
     }
 
     else if (input.siblingRole == Role::Passive)
@@ -115,6 +125,9 @@ std::string getRoleReasonDescription(RoleReason reason)
             break;
         case RoleReason::systemInventoryNotAvailable:
             desc = "System inventory is not available";
+            break;
+        case RoleReason::cmInProgress:
+            desc = "Active BMC absent with concurrent maintenance in progress"s;
             break;
     }
 
