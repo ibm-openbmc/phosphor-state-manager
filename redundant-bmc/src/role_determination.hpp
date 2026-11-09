@@ -23,6 +23,7 @@ struct Input
     bool siblingAlive;
     bool failoverInProgress;
     bool siblingFailoverInProgress;
+    bool cmInProgress;
 };
 
 /**
@@ -44,7 +45,8 @@ enum class RoleReason
     failoverInProgress,
     siblingFailoverInProgress,
     unknownBMCPosition,
-    systemInventoryNotAvailable
+    systemInventoryNotAvailable,
+    cmInProgress
 };
 
 /**

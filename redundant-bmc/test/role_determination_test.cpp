@@ -18,7 +18,8 @@ TEST(RoleDeterminationTest, RoleDeterminationTest)
                     .siblingRole = Unknown,
                     .siblingAlive = true,
                     .failoverInProgress = false,
-                    .siblingFailoverInProgress = false};
+                    .siblingFailoverInProgress = false,
+                    .cmInProgress = false};
 
         RoleInfo info{Active, positionZero};
         EXPECT_EQ(determineRole(input), info);
@@ -32,7 +33,8 @@ TEST(RoleDeterminationTest, RoleDeterminationTest)
                     .siblingRole = Unknown,
                     .siblingAlive = true,
                     .failoverInProgress = false,
-                    .siblingFailoverInProgress = false};
+                    .siblingFailoverInProgress = false,
+                    .cmInProgress = false};
         RoleInfo info{Passive, positionNonzero};
         EXPECT_EQ(determineRole(input), info);
         EXPECT_EQ(getRoleReasonDescription(info.reason),
@@ -46,7 +48,8 @@ TEST(RoleDeterminationTest, RoleDeterminationTest)
                     .siblingRole = Unknown,
                     .siblingAlive = false,
                     .failoverInProgress = false,
-                    .siblingFailoverInProgress = false};
+                    .siblingFailoverInProgress = false,
+                    .cmInProgress = false};
 
         RoleInfo info{Active, siblingNotAlive};
         EXPECT_EQ(determineRole(input), info);
@@ -60,7 +63,8 @@ TEST(RoleDeterminationTest, RoleDeterminationTest)
                     .siblingRole = Active,
                     .siblingAlive = true,
                     .failoverInProgress = false,
-                    .siblingFailoverInProgress = false};
+                    .siblingFailoverInProgress = false,
+                    .cmInProgress = false};
 
         RoleInfo info{Passive, siblingActive};
         EXPECT_EQ(determineRole(input), info);
@@ -75,7 +79,8 @@ TEST(RoleDeterminationTest, RoleDeterminationTest)
                     .siblingRole = Passive,
                     .siblingAlive = true,
                     .failoverInProgress = false,
-                    .siblingFailoverInProgress = false};
+                    .siblingFailoverInProgress = false,
+                    .cmInProgress = false};
 
         RoleInfo info{Active, siblingPassive};
         EXPECT_EQ(determineRole(input), info);
@@ -90,7 +95,8 @@ TEST(RoleDeterminationTest, RoleDeterminationTest)
                     .siblingRole = Unknown,
                     .siblingAlive = true,
                     .failoverInProgress = false,
-                    .siblingFailoverInProgress = false};
+                    .siblingFailoverInProgress = false,
+                    .cmInProgress = false};
 
         // Preserve passive
         RoleInfo info{Passive, resumePrevious};
@@ -106,7 +112,8 @@ TEST(RoleDeterminationTest, RoleDeterminationTest)
                     .siblingRole = Unknown,
                     .siblingAlive = true,
                     .failoverInProgress = false,
-                    .siblingFailoverInProgress = false};
+                    .siblingFailoverInProgress = false,
+                    .cmInProgress = false};
 
         // Preserve active
         RoleInfo info{Active, resumePrevious};
@@ -123,7 +130,8 @@ TEST(RoleDeterminationTest, RoleDeterminationTest)
                     .siblingRole = Unknown,
                     .siblingAlive = true,
                     .failoverInProgress = true,
-                    .siblingFailoverInProgress = false};
+                    .siblingFailoverInProgress = false,
+                    .cmInProgress = false};
 
         RoleInfo info{Active, failoverInProgress};
         EXPECT_EQ(determineRole(input), info);
@@ -141,12 +149,52 @@ TEST(RoleDeterminationTest, RoleDeterminationTest)
                     .siblingRole = Unknown,
                     .siblingAlive = true,
                     .failoverInProgress = false,
-                    .siblingFailoverInProgress = true};
+                    .siblingFailoverInProgress = true,
+                    .cmInProgress = false};
 
         RoleInfo info{Passive, siblingFailoverInProgress};
         EXPECT_EQ(determineRole(input), info);
         EXPECT_EQ(getRoleReasonDescription(info.reason),
                   "Sibling was driving a failover");
+    }
+
+    // No sibling heartbeat with a CM in progress - stay passive
+    {
+        Input input{.bmcPosition = 0,
+                    .previousRole = Passive,
+                    .siblingRole = Unknown,
+                    .siblingAlive = false,
+                    .failoverInProgress = false,
+                    .siblingFailoverInProgress = false,
+                    .cmInProgress = true};
+
+        RoleInfo info{Passive, cmInProgress};
+        EXPECT_EQ(determineRole(input), info);
+        EXPECT_EQ(getRoleReasonDescription(info.reason),
+                  "Active BMC absent with concurrent maintenance in progress");
+    }
+
+    // The CM flag is ignored when the sibling is alive
+    {
+        Input input{.bmcPosition = 1,
+                    .previousRole = Unknown,
+                    .siblingRole = Passive,
+                    .siblingAlive = true,
+                    .failoverInProgress = false,
+                    .siblingFailoverInProgress = false,
+                    .cmInProgress = true};
+
+        RoleInfo info{Active, siblingPassive};
+        EXPECT_EQ(determineRole(input), info);
+
+        input.siblingRole = Active;
+        info = {Passive, siblingActive};
+        EXPECT_EQ(determineRole(input), info);
+
+        input.siblingRole = Unknown;
+        input.bmcPosition = 0;
+        info = {Active, positionZero};
+        EXPECT_EQ(determineRole(input), info);
     }
 }
 
@@ -154,4 +202,5 @@ TEST(RoleDeterminationTest, ErrorReasonTest)
 {
     EXPECT_TRUE(isErrorReason(RoleReason::notPaired));
     EXPECT_FALSE(isErrorReason(RoleReason::resumePrevious));
+    EXPECT_FALSE(isErrorReason(RoleReason::cmInProgress));
 }
