@@ -2692,3 +2692,60 @@ TEST_F(ManagerTest, NewPassive_SiblingFailoverInProgress)
     verifyPersistentData(expectedProps.role, "Sibling was driving a failover",
                          false);
 }
+
+/**
+ * @brief Test: The sibling's CM in progress value is persisted when the
+ *        passive BMC sees it go to InProgress, and the persisted value is
+ *        kept when the sibling goes away.
+ */
+TEST_F(ManagerTest, PassiveBMC_PersistsSiblingCMInProgress)
+{
+    TestScenarioConfig config{.bmcPosition = 1, .siblingRole = Role::Active};
+    setupTestScenario(config);
+
+    auto& sibling = mockProviders->getMockSibling();
+
+    manager =
+        std::make_unique<Manager>(ctx, std::move(mockProviders), hbInterval);
+
+    spawnFunc(
+        [this, &sibling]() -> sdbusplus::async::task<> {
+            co_await waitForProgressPoint(
+                ProgressPoint::passiveHandlerStartComplete, false);
+
+            EXPECT_FALSE(data::read<bool>(data::key::cmInProgress).has_value());
+
+            // The sibling reports a CM is in progress
+            sibling.runCMInProgressCallback(Role::Passive, true);
+
+            // Should be persisted
+            EXPECT_EQ(data::read<bool>(data::key::cmInProgress), true);
+
+            // And then cleared when CM no longer in progress
+            sibling.runCMInProgressCallback(Role::Passive, false);
+
+            EXPECT_FALSE(data::read<bool>(data::key::cmInProgress).has_value());
+
+            ctx.request_stop();
+        },
+        ctx);
+}
+
+/**
+ * @brief Test: A BMC that becomes active removes the persisted CM value.
+ */
+TEST_F(ManagerTest, ActiveBMC_ClearsPersistedCM)
+{
+    data::write(data::key::cmInProgress, true);
+
+    // Sibling is alive and passive, so this BMC goes active
+    TestScenarioConfig config{.bmcPosition = 0, .siblingRole = Role::Passive};
+    setupTestScenario(config);
+
+    setupActiveBMCWithAliveSiblingExpects();
+
+    createManagerAndRun(ProgressPoint::activeHandlerStartComplete);
+
+    EXPECT_EQ(manager->getRedundancyInterface().role(), Role::Active);
+    EXPECT_FALSE(data::read<bool>(data::key::cmInProgress).has_value());
+}

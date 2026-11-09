@@ -31,12 +31,13 @@ ActiveRoleHandler::ActiveRoleHandler(
     // These are only valid on the passive BMC
     try
     {
-        data::remove({data::key::passiveError, data::key::codeUpdateFOMode});
+        data::remove({data::key::passiveError, data::key::codeUpdateFOMode,
+                      data::key::cmInProgress});
     }
     catch (const std::exception& e)
     {
         lg2::error(
-            "Failed clearing the PassiveDueToError/CodeUpdateFOMode fields: {ERROR}",
+            "Failed clearing the PassiveDueToError/CodeUpdateFOMode/CMInProgress fields: {ERROR}",
             "ERROR", e);
     }
 }
