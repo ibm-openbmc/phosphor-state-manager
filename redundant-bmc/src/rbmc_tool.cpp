@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 #include <phosphor-logging/lg2.hpp>
 #include <xyz/openbmc_project/BmcPairing/BmcPairing/client.hpp>
+#include <xyz/openbmc_project/Common/Progress/client.hpp>
 #include <xyz/openbmc_project/Control/Failover/client.hpp>
 #include <xyz/openbmc_project/Software/BootSide/client.hpp>
 #include <xyz/openbmc_project/Software/Version/client.hpp>
@@ -41,8 +42,14 @@ using Pairing =
 using PeerConnectionStatus = sdbusplus::common::xyz::openbmc_project::
     bmc_pairing::BmcPairing::PeerConnectionStatus;
 
+using Progress = sdbusplus::client::xyz::openbmc_project::common::Progress<>;
+using OperationStatus =
+    sdbusplus::common::xyz::openbmc_project::common::Progress::OperationStatus;
+
 constexpr auto siblingService =
     "xyz.openbmc_project.State.BMC.Redundancy.Sibling";
+constexpr auto cmService = "com.ibm.ConcurrentMaintenance";
+constexpr auto cmPath = "/com/ibm/ConcurrentMaintenance";
 constexpr auto pairingService = "xyz.openbmc_project.BmcPairing";
 
 const auto localBMCPath =
@@ -223,6 +230,34 @@ void addExternalRedundancyInputs(nlohmann::ordered_json& output)
     }
 }
 
+sdbusplus::async::task<> addCMInProgress(sdbusplus::async::context& ctx,
+                                         std::string_view role,
+                                         nlohmann::ordered_json& output)
+{
+    try
+    {
+        if (role == "Active")
+        {
+            auto status =
+                co_await Progress(ctx).service(cmService).path(cmPath).status();
+
+            if (status == OperationStatus::InProgress)
+            {
+                output["CM In Progress"] = true;
+            }
+        }
+        else if (role == "Passive")
+        {
+            if (data::read<bool>(data::key::cmInProgress).value_or(false))
+            {
+                output["CM In Progress"] = true;
+            }
+        }
+    }
+    catch (const std::exception& e)
+    {}
+}
+
 void addLastFailoverDetails(const std::filesystem::path& dataPath,
                             size_t bmcPos, nlohmann::ordered_json& output)
 {
@@ -362,6 +397,8 @@ sdbusplus::async::task<> getLocalBMCInfo(sdbusplus::async::context& ctx,
         {
             output["Code Update FO Mode"] = true;
         }
+
+        co_await addCMInProgress(ctx, role, output);
 
         if (role != "Unknown")
         {
