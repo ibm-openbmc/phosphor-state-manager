@@ -80,6 +80,20 @@ class MockSibling : public testing::NiceMock<Sibling>
     }
 
     /**
+     * @brief Runs the registered health callback for a role.
+     *
+     * @param[in] role - The role whose callback to run
+     * @param[in] alive - The value to deliver
+     */
+    void runHealthCallback(Role role, bool alive)
+    {
+        if (auto it = healthCBs.find(role); it != healthCBs.end())
+        {
+            it->second(alive);
+        }
+    }
+
+    /**
      * @brief Setup default behaviors for common test scenarios to save
      *        setup in the testcases.
      */

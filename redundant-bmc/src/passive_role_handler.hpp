@@ -118,6 +118,24 @@ class PassiveRoleHandler : public RoleHandler
     void setCUFOMode(bool value);
 
     /**
+     * @brief Setup watching the sibling BMC's concurrent maintenance
+     *        in progress state.
+     */
+    void setupSiblingCMInProgressWatch();
+
+    /**
+     * @brief Handler for the sibling's concurrent maintenance in
+     *        progress state.
+     *
+     * Persists the value so that if this BMC reboots while the
+     * sibling is absent (e.g. its cables were removed), it will
+     * remain passive.
+     *
+     * @param[in] inProgress - true if a CM is in progress
+     */
+    void siblingCMInProgressHandler(bool inProgress);
+
+    /**
      * @brief Handler for the FailoversAllowed property
      *        on the sibling's D-Bus interface changing.
      *
@@ -237,6 +255,12 @@ class PassiveRoleHandler : public RoleHandler
      *        checking when the force option is used.
      */
     bool codeUpdateFailoverMode{false};
+
+    /**
+     * @brief The last known concurrent maintenance in progress value
+     *        of the sibling.
+     */
+    bool cmInProgress{false};
 };
 
 } // namespace rbmc

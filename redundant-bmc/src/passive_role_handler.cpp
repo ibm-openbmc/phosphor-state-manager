@@ -62,6 +62,17 @@ PassiveRoleHandler::PassiveRoleHandler(sdbusplus::async::context& ctx,
             "ERROR", e);
     }
 
+    try
+    {
+        cmInProgress =
+            data::read<bool>(data::key::cmInProgress).value_or(false);
+    }
+    catch (const std::exception& e)
+    {
+        lg2::error("Failed trying to obtain CM in progress value: {ERROR}",
+                   "ERROR", e);
+    }
+
     setCUFOMode(false);
 }
 
@@ -88,6 +99,8 @@ sdbusplus::async::task<> PassiveRoleHandler::start()
     setupSiblingHealthWatch();
 
     setupSiblingInCodeUpdateWatch();
+
+    setupSiblingCMInProgressWatch();
 
     setupPeerConnectedWatch();
 
@@ -225,6 +238,52 @@ void PassiveRoleHandler::siblingInCodeUpdateHandler(bool inCodeUpdate)
         lg2::info(
             "Sibling code update ended so clearing code update failover mode");
         setCUFOMode(false);
+    }
+}
+
+void PassiveRoleHandler::setupSiblingCMInProgressWatch()
+{
+    auto& sibling = providers.getSibling();
+
+    // Register for changes
+    sibling.addCMInProgressCallback(Role::Passive, [this](bool inProgress) {
+        siblingCMInProgressHandler(inProgress);
+    });
+
+    // Handle current value
+    auto sibCMInProgress = sibling.getCMInProgress();
+    if (sibCMInProgress.has_value())
+    {
+        siblingCMInProgressHandler(sibCMInProgress.value());
+    }
+}
+
+void PassiveRoleHandler::siblingCMInProgressHandler(bool inProgress)
+{
+    if (inProgress == cmInProgress)
+    {
+        return;
+    }
+
+    lg2::info("Sibling CM in progress changed to {VALUE}", "VALUE", inProgress);
+
+    cmInProgress = inProgress;
+
+    try
+    {
+        if (inProgress)
+        {
+            data::write(data::key::cmInProgress, true);
+        }
+        else
+        {
+            data::remove(data::key::cmInProgress);
+        }
+    }
+    catch (const std::exception& e)
+    {
+        lg2::error("Failed persisting CM in progress value of {VALUE}: {ERROR}",
+                   "VALUE", inProgress, "ERROR", e);
     }
 }
 
@@ -375,6 +434,12 @@ void PassiveRoleHandler::siblingHealthChange(bool alive)
         if (sibHostAllowed.has_value())
         {
             siblingHostFailoversAllowedHandler(sibHostAllowed.value());
+        }
+
+        auto sibCMInProgress = sibling.getCMInProgress();
+        if (sibCMInProgress.has_value())
+        {
+            siblingCMInProgressHandler(sibCMInProgress.value());
         }
     }
     else

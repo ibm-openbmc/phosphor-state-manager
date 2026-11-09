@@ -60,6 +60,7 @@ constexpr auto externalRedundancyInputs = "ExternalRedundancyInputs";
 constexpr auto hostOff = "HostOff";
 constexpr auto codeUpdateInProgress = "CodeUpdateInProgress";
 constexpr auto codeUpdateFOMode = "CodeUpdateFOMode";
+constexpr auto cmInProgress = "CMInProgress";
 } // namespace key
 
 namespace util
