@@ -29,6 +29,7 @@ using ActivationIntf =
     sdbusplus::common::xyz::openbmc_project::software::Activation;
 using BootSideIntf =
     sdbusplus::common::xyz::openbmc_project::software::BootSide;
+using ProgressIntf = sdbusplus::common::xyz::openbmc_project::common::Progress;
 
 SiblingImpl::SiblingImpl(sdbusplus::async::context& ctx,
                          const RedundantBMCConfig& config, Services& services,
@@ -290,6 +291,27 @@ void SiblingImpl::loadActivationProps(
     }
 }
 
+void SiblingImpl::loadProgressProps(const SiblingImpl::PropertyMap& propertyMap)
+{
+    progress.present = true;
+
+    auto it = propertyMap.find("Status");
+    if (it != propertyMap.end())
+    {
+        auto old = progress.inProgress;
+        progress.inProgress = std::get<OperationStatus>(it->second) ==
+                              OperationStatus::InProgress;
+        if (progress.inProgress != old)
+        {
+            for (const auto& callback :
+                 std::ranges::views::values(cmInProgressCBs))
+            {
+                callback(progress.inProgress);
+            }
+        }
+    }
+}
+
 sdbusplus::async::task<> SiblingImpl::watchInterfaceAdded(
     std::shared_ptr<sdbusplus::async::barrier> barrier)
 {
@@ -381,6 +403,10 @@ sdbusplus::async::task<> SiblingImpl::watchInterfaceRemoved(
         if (std::ranges::contains(interfaces, BootSideIntf::interface))
         {
             bootSide.present = false;
+        }
+        if (std::ranges::contains(interfaces, ProgressIntf::interface))
+        {
+            progress.present = false;
         }
 
         // If alive before and all interfaces are now gone invoke the callbacks
@@ -500,6 +526,10 @@ void SiblingImpl::loadFromPropertyMap(const std::string& interface,
     else if (interface == BootSideIntf::interface)
     {
         loadBootSideProps(propertyMap);
+    }
+    else if (interface == ProgressIntf::interface)
+    {
+        loadProgressProps(propertyMap);
     }
 }
 

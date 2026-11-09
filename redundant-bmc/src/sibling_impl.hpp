@@ -6,6 +6,7 @@
 #include "wait_tracker.hpp"
 
 #include <sdbusplus/async/barrier.hpp>
+#include <xyz/openbmc_project/Common/Progress/common.hpp>
 
 #include <optional>
 #include <vector>
@@ -23,10 +24,12 @@ namespace rbmc
 class SiblingImpl : public Sibling
 {
   public:
+    using OperationStatus = sdbusplus::common::xyz::openbmc_project::common::
+        Progress::OperationStatus;
     using PropertyVariant =
         std::variant<std::string, bool, Role, size_t, BMCState,
-                     std::vector<ReasonForNoRedundancy>, Activations,
-                     BootSides>;
+                     std::vector<ReasonForNoRedundancy>, Activations, BootSides,
+                     OperationStatus>;
     using PropertyMap = std::unordered_map<std::string, PropertyVariant>;
     using InterfaceMap = std::map<std::string, PropertyMap>;
     using ManagedObjects = std::map<sdbusplus::object_path, InterfaceMap>;
@@ -59,7 +62,7 @@ class SiblingImpl : public Sibling
     bool alive() const override
     {
         return version.present && redundancy.present && bmcState.present &&
-               availability.present && activation.present;
+               availability.present && activation.present && progress.present;
     }
 
     /**
@@ -268,6 +271,22 @@ class SiblingImpl : public Sibling
     }
 
     /**
+     * @brief Returns if the sibling has a concurrent maintenance
+     *        operation in progress
+     *
+     * @return - If in progress, or nullopt if not available
+     */
+    std::optional<bool> getCMInProgress() const override
+    {
+        if (alive())
+        {
+            return progress.inProgress;
+        }
+
+        return std::nullopt;
+    }
+
+    /**
      * @brief Returns if the sibling BMC is plugged in
      *
      * @return bool - if present
@@ -407,6 +426,13 @@ class SiblingImpl : public Sibling
     void loadActivationProps(const PropertyMap& propertyMap);
 
     /**
+     * @brief Sets Progress data members with whatever is in the property map
+     *
+     * @param[in] propertyMap - The property name -> value map
+     */
+    void loadProgressProps(const PropertyMap& propertyMap);
+
+    /**
      * @brief Sets data members with whatever is in the property map
      *
      * @param[in] interface - The interface name
@@ -427,6 +453,7 @@ class SiblingImpl : public Sibling
         pairing.present = false;
         activation.present = false;
         bootSide.present = false;
+        progress.present = false;
     }
 
     /**
@@ -557,6 +584,17 @@ class SiblingImpl : public Sibling
      * @brief Current boot side presence and value.
      */
     BootSide bootSide;
+
+    struct Progress
+    {
+        bool present = false;
+        bool inProgress = false;
+    };
+
+    /**
+     * @brief Concurrent maintenance Progress presence and value
+     */
+    Progress progress;
 
     /**
      * @brief The D-Bus object path for the sibling.
