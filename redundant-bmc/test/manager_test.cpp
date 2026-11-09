@@ -2732,6 +2732,33 @@ TEST_F(ManagerTest, PassiveBMC_PersistsSiblingCMInProgress)
 }
 
 /**
+ * @brief Test: A passive BMC that rebooted during a CM, with the sibling
+ *        not present, remains passive with the correct reason.
+ */
+TEST_F(ManagerTest, PassiveBMC_RebootDuringCM_StaysPassive)
+{
+    data::write(data::key::cmInProgress, true);
+    data::write(data::key::role, Role::Passive);
+
+    // Active BMC not present/alive
+    TestScenarioConfig config{.bmcPosition = 0,
+                              .siblingPresent = false,
+                              .siblingAlive = false,
+                              .siblingRole = Role::Unknown};
+    setupTestScenario(config);
+
+    createManagerAndRun(ProgressPoint::passiveHandlerStartComplete);
+
+    // Should pick the proper reason
+    verifyPersistentData(
+        Role::Passive,
+        "Active BMC absent with concurrent maintenance in progress", false);
+
+    // And still be persisted
+    EXPECT_EQ(data::read<bool>(data::key::cmInProgress), true);
+}
+
+/**
  * @brief Test: A BMC that becomes active removes the persisted CM value.
  */
 TEST_F(ManagerTest, ActiveBMC_ClearsPersistedCM)

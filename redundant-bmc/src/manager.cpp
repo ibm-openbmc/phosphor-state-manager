@@ -250,13 +250,17 @@ sdbusplus::async::task<role_determination::RoleInfo> Manager::determineRole()
             co_return RoleInfo{Role::Passive, RoleReason::unknownBMCPosition};
         }
 
+        auto cmInProgress =
+            data::read<bool>(data::key::cmInProgress).value_or(false);
+
         role_determination::Input input{
             .bmcPosition = bmcPos.value(),
             .previousRole = previousRole,
             .siblingRole = siblingRole,
             .siblingAlive = sibling.alive(),
             .failoverInProgress = redundancyInterface.failover_in_progress(),
-            .siblingFailoverInProgress = siblingFailoverInProgress};
+            .siblingFailoverInProgress = siblingFailoverInProgress,
+            .cmInProgress = cmInProgress};
 
         // If an error case forced it to passive last time, don't use
         // the previous role in the determination so that we don't try
