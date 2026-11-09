@@ -41,7 +41,9 @@ work is complete. This service runs a script that:
 The current rules for role determination are:
 
 1. If the sibling BMC doesn't have a heartbeat, choose active. It could be the
-   sibling isn't even present.
+   sibling isn't even present. See
+   [reboots during concurrent maintenance](#reboots-during-concurrent-maintenance)
+   for a possible exception.
 1. If the sibling is already passive, choose active.
 1. If the sibling is already active, choose passive.
 1. If there was previously a failover in progress, choose active. See
@@ -218,6 +220,50 @@ These are not persisted across reboots.
 This depends on the
 [passive chassis availability functionality](#passive-bmcs-chassis-availability-state-changes)
 being enabled if step 3 is needed above.
+
+#### Reboots during concurrent maintenance
+
+Replacing the hardware in the path between the BMCs may require removing cables.
+If the passive BMC were to reboot while the link to the active BMC is
+disconnected, it would see no sibling heartbeat and normally choose the active
+role, even though the active BMC is still running. To prevent that, the passive
+BMC keeps track of the active BMC's concurrent maintenance state.
+
+Which disconnected links cause this problem depends on how the system determines
+the BMC position. If the passive BMC loses the connection it uses to get its
+position, it will be unable to determine its position and is already
+[required to be passive](#cases-that-require-a-bmc-must-be-passive). The problem
+only occurs when the disconnected link doesn't affect the passive BMC's ability
+to determine its position.
+
+For example, take a system with this topology:
+
+```text
+chassis with active BMC -> cable -> cable switchboard -> cable -> chassis with passive BMC
+```
+
+The passive BMC gets its position from the cable between the switchboard and
+itself:
+
+- If that cable is removed and the passive BMC reboots, it won't have a
+  position, so it will become passive anyway.
+- If only the cable between the active BMC and the switchboard is removed, the
+  passive BMC will still have a position and see no sibling, so it could choose
+  active. This is the case that the following behavior prevents.
+
+The behavior is:
+
+- The active BMC's CM state is passed to the passive BMC on the
+  `xyz.openbmc_project.Common.Progress` interface of the sibling D-Bus object. A
+  `Status` of `InProgress` means a CM is in progress.
+- When the passive BMC sees `InProgress` from a live sibling, it persists that
+  fact.
+- If the passive BMC reboots and comes back up with that value persisted and the
+  sibling has no heartbeat, role determination chooses passive. The reason is
+  saved as `Active BMC absent with concurrent maintenance in progress`.
+- The persisted value is cleared when a healthy sibling reports that CM is off.
+- The value is only used when the sibling has no heartbeat. If the sibling is
+  alive, its role and the other rules decide the role as usual.
 
 ### Single BMC Lab Mode
 
