@@ -73,6 +73,11 @@ static std::string makeTimestampString(const time_t& timestamp)
 
 void remove(std::string_view name)
 {
+    remove({name});
+}
+
+void remove(std::initializer_list<std::string_view> names)
+{
     auto path = dataFile();
     auto json = util::readFile(path);
     if (!json)
@@ -80,7 +85,16 @@ void remove(std::string_view name)
         return;
     }
 
-    if (json->erase(name) != 0)
+    bool erased = false;
+    for (const auto& name : names)
+    {
+        if (json->erase(name) != 0)
+        {
+            erased = true;
+        }
+    }
+
+    if (erased)
     {
         util::writeFile(json.value(), path);
     }

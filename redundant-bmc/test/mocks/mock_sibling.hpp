@@ -49,6 +49,7 @@ class MockSibling : public testing::NiceMock<Sibling>
     MOCK_METHOD(std::optional<bool>, getHasReasonForNoRedundancy, (),
                 (const, override));
     MOCK_METHOD(std::optional<bool>, getInCodeUpdate, (), (const, override));
+    MOCK_METHOD(std::optional<bool>, getCMInProgress, (), (const, override));
     MOCK_METHOD(std::optional<BMCState>, getBMCState, (), (const, override));
 
     MOCK_METHOD(const std::string&, getServiceName, (), (const, override));
@@ -63,6 +64,34 @@ class MockSibling : public testing::NiceMock<Sibling>
         (sdbusplus::common::xyz::openbmc_project::control::Failover::Requester,
          const FailoverOptions&),
         (override));
+
+    /**
+     * @brief Runs the registered CM in progress callback for a role.
+     *
+     * @param[in] role - The role whose callback to run
+     * @param[in] inProgress - The value to deliver
+     */
+    void runCMInProgressCallback(Role role, bool inProgress)
+    {
+        if (auto it = cmInProgressCBs.find(role); it != cmInProgressCBs.end())
+        {
+            it->second(inProgress);
+        }
+    }
+
+    /**
+     * @brief Runs the registered health callback for a role.
+     *
+     * @param[in] role - The role whose callback to run
+     * @param[in] alive - The value to deliver
+     */
+    void runHealthCallback(Role role, bool alive)
+    {
+        if (auto it = healthCBs.find(role); it != healthCBs.end())
+        {
+            it->second(alive);
+        }
+    }
 
     /**
      * @brief Setup default behaviors for common test scenarios to save

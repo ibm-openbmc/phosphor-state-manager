@@ -23,6 +23,11 @@ ReasonsForNoRedundancy getNoRedundancyReasons(const Input& input)
         reasons.push_back(ManuallyDisabled);
     }
 
+    if (input.concurrentMaintenance)
+    {
+        reasons.push_back(ConcurrentMaintenance);
+    }
+
     if (!input.siblingPresent)
     {
         reasons.push_back(SiblingMissing);

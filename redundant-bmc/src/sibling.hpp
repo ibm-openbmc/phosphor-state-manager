@@ -44,6 +44,7 @@ class Sibling
     using HostFailoversAllowedCallback = std::function<void(bool)>;
     using FailoverImminentCallback = std::function<void(bool)>;
     using InCodeUpdateCallback = std::function<void(bool)>;
+    using CMInProgressCallback = std::function<void(bool)>;
 
     Sibling() = default;
     virtual ~Sibling() = default;
@@ -176,6 +177,14 @@ class Sibling
     virtual std::optional<bool> getInCodeUpdate() const = 0;
 
     /**
+     * @brief Returns if the sibling has a concurrent maintenance
+     *        operation in progress
+     *
+     * @return - If in progress, or nullopt if not available
+     */
+    virtual std::optional<bool> getCMInProgress() const = 0;
+
+    /**
      * @brief Returns if the sibling BMC is plugged in
      *
      * @return bool - if present
@@ -234,6 +243,7 @@ class Sibling
         hostFoAllowedCBs.erase(role);
         foImminentCBs.erase(role);
         inCodeUpdateCBs.erase(role);
+        cmInProgressCBs.erase(role);
     }
 
     /**
@@ -325,6 +335,18 @@ class Sibling
         inCodeUpdateCBs.emplace(role, std::move(callback));
     }
 
+    /**
+     * @brief Adds a callback function to invoke when the sibling's
+     *        concurrent maintenance in progress state changes
+     *
+     * @param[in] role - The role to register with
+     * @param[in] callback - The callback function
+     */
+    void addCMInProgressCallback(Role role, CMInProgressCallback callback)
+    {
+        cmInProgressCBs.emplace(role, std::move(callback));
+    }
+
   protected:
     /**
      * @brief Callbacks for RedundancyEnabled
@@ -360,5 +382,10 @@ class Sibling
      * @brief Callbacks for InCodeUpdate
      */
     std::map<Role, InCodeUpdateCallback> inCodeUpdateCBs;
+
+    /**
+     * @brief Callbacks for CMInProgress
+     */
+    std::map<Role, CMInProgressCallback> cmInProgressCBs;
 };
 } // namespace rbmc

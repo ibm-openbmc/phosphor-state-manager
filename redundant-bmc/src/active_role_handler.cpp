@@ -28,26 +28,17 @@ ActiveRoleHandler::ActiveRoleHandler(
         ctx, providers.getWaitTracker(),
         std::bind_front(&ActiveRoleHandler::peerConnectionCritical, this))
 {
-    // This is only valid on the passive BMC
+    // These are only valid on the passive BMC
     try
     {
-        data::remove(data::key::passiveError);
+        data::remove({data::key::passiveError, data::key::codeUpdateFOMode,
+                      data::key::cmInProgress});
     }
     catch (const std::exception& e)
     {
-        lg2::error("Failed clearing the PassiveDueToError field: {ERROR}",
-                   "ERROR", e);
-    }
-
-    // This is only valid on the passive BMC
-    try
-    {
-        data::remove(data::key::codeUpdateFOMode);
-    }
-    catch (const std::exception& e)
-    {
-        lg2::error("Failed clearing the CodeUpdateFOMode field: {ERROR}",
-                   "ERROR", e);
+        lg2::error(
+            "Failed clearing the PassiveDueToError/CodeUpdateFOMode/CMInProgress fields: {ERROR}",
+            "ERROR", e);
     }
 }
 
@@ -394,6 +385,31 @@ void ActiveRoleHandler::siblingFailoverImminent(bool imminent)
     }
 }
 
+void ActiveRoleHandler::prepareForBMCConcMaint()
+{
+    using enum RedundancyInterface::RedundancyInput;
+    if (util::hasExternalRedundancyInput(BMCConcurrentMaintenance))
+    {
+        // The passive BMC is going to be replaced so
+        // remove the flag saying it's bad.
+        if (util::hasExternalRedundancyInput(PassiveBMCHardwareProblem))
+        {
+            lg2::info(
+                "Clearing PassiveBMCHardwareProblem redundancy input during BMC CM");
+            util::writeExternalRedundancyInput(PassiveBMCHardwareProblem,
+                                               false);
+        }
+
+        // Redundancy can be enabled at runtime during BMC CM
+        if (RedundancyMgr::isRedundancyOffAtRuntime())
+        {
+            lg2::info(
+                "Clearing 'redundancy off at runtime indication' during BMC CM");
+            RedundancyMgr::setRedundancyOffAtRuntime(true, false);
+        }
+    }
+}
+
 void ActiveRoleHandler::siblingChassisAvailableChange(bool available)
 {
     lg2::info("Sibling chassis available changed to {AVAIL}", "AVAIL",
@@ -405,6 +421,10 @@ void ActiveRoleHandler::siblingChassisAvailableChange(bool available)
         // watching it.  Only continue watching for Available to
         // change back to true.
         stopAllWatchesButChassisWatch();
+
+        // If a CM is in progress, the chassis moving to not available
+        // is a precursor to parts being removed.
+        prepareForBMCConcMaint();
 
         // Redundancy will be disabled and data sync stopped.
         redMgr.determineAndSetRedundancy();
