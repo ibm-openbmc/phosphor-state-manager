@@ -198,6 +198,23 @@ class MockServices : public testing::NiceMock<Services>
             it->second(available);
         }
     }
+
+    /**
+     * @brief Run the registered peer connected callback for a given role.
+     *
+     * Allows tests to simulate the peer connection status changing after
+     * the manager has registered its callback.
+     *
+     * @param[in] role - The role whose callback to run
+     * @param[in] connected - The new peer connected value to deliver
+     */
+    void runPeerConnectedCallback(Role role, bool connected)
+    {
+        if (auto it = peerConnectedCBs.find(role); it != peerConnectedCBs.end())
+        {
+            it->second(connected);
+        }
+    }
 };
 
 } // namespace rbmc

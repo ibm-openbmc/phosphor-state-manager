@@ -66,7 +66,7 @@ class MockSibling : public testing::NiceMock<Sibling>
         (override));
 
     /**
-     * @brief Runs the registered CM in progress callback for a role.
+     * @brief Runs the registered CM in progress callback for a given role.
      *
      * @param[in] role - The role whose callback to run
      * @param[in] inProgress - The value to deliver
@@ -80,7 +80,7 @@ class MockSibling : public testing::NiceMock<Sibling>
     }
 
     /**
-     * @brief Runs the registered health callback for a role.
+     * @brief Run the registered health callback for a given role.
      *
      * @param[in] role - The role whose callback to run
      * @param[in] alive - The value to deliver
@@ -90,6 +90,48 @@ class MockSibling : public testing::NiceMock<Sibling>
         if (auto it = healthCBs.find(role); it != healthCBs.end())
         {
             it->second(alive);
+        }
+    }
+
+    /**
+     * @brief Run the registered RedundancyEnabled callback for a given role.
+     *
+     * @param[in] role - The role whose callback to run
+     * @param[in] enabled - The new RedundancyEnabled value to deliver
+     */
+    void runRedundancyEnabledCallback(Role role, bool enabled)
+    {
+        if (auto it = redEnabledCBs.find(role); it != redEnabledCBs.end())
+        {
+            it->second(enabled);
+        }
+    }
+
+    /**
+     * @brief Run the registered FailoversAllowed callback for a given role.
+     *
+     * @param[in] role - The role whose callback to run
+     * @param[in] allowed - The new FailoversAllowed value to deliver
+     */
+    void runFailoversAllowedCallback(Role role, bool allowed)
+    {
+        if (auto it = foAllowedCBs.find(role); it != foAllowedCBs.end())
+        {
+            it->second(allowed);
+        }
+    }
+
+    /**
+     * @brief Run the registered HostFailoversAllowed callback for a given role.
+     *
+     * @param[in] role - The role whose callback to run
+     * @param[in] allowed - The new HostFailoversAllowed value to deliver
+     */
+    void runHostFailoversAllowedCallback(Role role, bool allowed)
+    {
+        if (auto it = hostFoAllowedCBs.find(role); it != hostFoAllowedCBs.end())
+        {
+            it->second(allowed);
         }
     }
 
