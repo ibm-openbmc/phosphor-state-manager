@@ -4,6 +4,8 @@
 #include "async_helpers.hpp"
 #include "sibling.hpp"
 
+#include <ranges>
+
 #include <gmock/gmock.h>
 
 namespace rbmc
@@ -63,6 +65,68 @@ class MockSibling : public testing::NiceMock<Sibling>
         (sdbusplus::common::xyz::openbmc_project::control::Failover::Requester,
          const FailoverOptions&),
         (override));
+
+    /**
+     * @brief Invokes the registered RedundancyEnabled callbacks.
+     */
+    void fireRedEnabledCallbacks(bool value)
+    {
+        for (const auto& callback : std::views::values(redEnabledCBs))
+        {
+            callback(value);
+        }
+    }
+
+    /**
+     * @brief Invokes the registered FailoversAllowed callbacks.
+     */
+    void fireFailoversAllowedCallbacks(bool value)
+    {
+        for (const auto& callback : std::views::values(foAllowedCBs))
+        {
+            callback(value);
+        }
+    }
+
+    /**
+     * @brief Invokes the registered HostFailoversAllowed callbacks.
+     */
+    void fireHostFailoversAllowedCallbacks(bool value)
+    {
+        for (const auto& callback : std::views::values(hostFoAllowedCBs))
+        {
+            callback(value);
+        }
+    }
+
+    /**
+     * @brief Run the registered health callback for a given role, as if
+     *        the sibling's heartbeat had been lost or had returned.
+     *
+     * @param[in] role - The role whose callback to run
+     * @param[in] alive - The new sibling health value to deliver
+     */
+    void runHealthCallback(Role role, bool alive)
+    {
+        if (auto it = healthCBs.find(role); it != healthCBs.end())
+        {
+            it->second(alive);
+        }
+    }
+
+    /**
+     * @brief Run the registered RedundancyEnabled callback for a given role.
+     *
+     * @param[in] role - The role whose callback to run
+     * @param[in] enabled - The new RedundancyEnabled value to deliver
+     */
+    void runRedundancyEnabledCallback(Role role, bool enabled)
+    {
+        if (auto it = redEnabledCBs.find(role); it != redEnabledCBs.end())
+        {
+            it->second(enabled);
+        }
+    }
 
     /**
      * @brief Setup default behaviors for common test scenarios to save

@@ -2443,3 +2443,227 @@ TEST_F(ManagerTest, NewPassive_SiblingFailoverInProgress)
     verifyPersistentData(expectedProps.role, "Sibling was driving a failover",
                          false);
 }
+
+/**
+ * @brief Test: Passive BMC at steady state — active sibling enables redundancy
+ *              triggering a full sync, then disables it so the passive stops
+ *              syncing.
+ */
+TEST_F(ManagerTest, Passive_RedundancyDisabledEnabledDisabled)
+{
+    // With the other BMC active, this BMC will be passive
+    TestScenarioConfig config{.bmcPosition = 1, .siblingRole = Role::Active};
+    setupTestScenario(config);
+
+    auto& services = mockProviders->getMockServices();
+    auto& sibling = mockProviders->getMockSibling();
+    auto& syncInterface = mockProviders->getMockSyncInterface();
+
+    // Redundancy starts disabled on the active sibling
+    bool sibRedEnabled = false;
+    ON_CALL(sibling, getRedundancyEnabled()).WillByDefault([&sibRedEnabled]() {
+        return std::make_optional(sibRedEnabled);
+    });
+
+    // Failovers are allowed on the sibling from the start
+    ON_CALL(sibling, getFailoversAllowed())
+        .WillByDefault(Return(std::make_optional(true)));
+    ON_CALL(sibling, getHostFailoversAllowed())
+        .WillByDefault(Return(std::make_optional(true)));
+
+    EXPECT_CALL(services,
+                startUnit("obmc-bmc-passive.target", passiveTargetTimeout))
+        .Times(1);
+
+    // disableBackgroundSync called once at startup (redundancy not yet enabled)
+    // and once more when the active disables redundancy.
+    EXPECT_CALL(syncInterface, disableBackgroundSync()).Times(2);
+
+    // doFullSync is called once after the active enables redundancy
+    EXPECT_CALL(syncInterface, doFullSync()).Times(1);
+
+    manager =
+        std::make_unique<Manager>(ctx, std::move(mockProviders), hbInterval);
+
+    spawnFunc(
+        [this, &sibling, &sibRedEnabled]() -> sdbusplus::async::task<> {
+            using namespace std::chrono_literals;
+
+            co_await waitForProgressPoint(
+                ProgressPoint::passiveHandlerStartComplete, false);
+
+            // Redundancy is mirrored as disabled from the active sibling
+            EXPECT_FALSE(
+                manager->getRedundancyInterface().redundancy_enabled());
+
+            // Simulate the active BMC enabling redundancy
+            sibRedEnabled = true;
+            sibling.runRedundancyEnabledCallback(Role::Passive, true);
+
+            // Wait for doFullSync to complete and redundancy_enabled to flip
+            co_await waitForRedundancyEnabledValue(true);
+
+            // Passive BMC should now show redundancy enabled (mirrored from
+            // the active sibling) and failovers allowed (also mirrored)
+            auto enabledProps = activeRedundancyEnabledProps;
+            enabledProps.role = Role::Passive;
+            verifyRedundancyProps(manager->getRedundancyInterface(),
+                                  enabledProps);
+
+            // Simulate the active BMC disabling redundancy
+            sibRedEnabled = false;
+            sibling.runRedundancyEnabledCallback(Role::Passive, false);
+
+            // Wait for redundancy_enabled to mirror back to false and for
+            // stopSync() to call disableBackgroundSync()
+            co_await waitForRedundancyEnabledValue(false);
+
+            // Passive BMC should now show redundancy disabled with no sync
+            RedundancyProps disabledProps{
+                .role = Role::Passive,
+                .redEnabled = false,
+                .failoverInProgress = false,
+                .failoversAllowed = true,
+                .hostFailoversAllowed = true,
+                .failoverImminent = false,
+                .reasonsForNoRedundancy = {},
+                .failoversNotAllowedReason = FailoversNotAllowedReason::None};
+            verifyRedundancyProps(manager->getRedundancyInterface(),
+                                  disabledProps);
+
+            ctx.request_stop();
+        },
+        ctx);
+}
+
+/**
+ * @brief Test: Active BMC reboots, as seen from the passive BMC.
+ *
+ * Sequence (from real system traces):
+ *   1. Passive starts with active's redundancy enabled
+ *   2. Active reboots: PeerConnected drops to NotConnected, then sibling
+ *      heartbeat is lost.
+ *   3. Active comes back: sibling heartbeat returns first, then PeerConnected
+ *      transitions back to Connected.
+ */
+TEST_F(ManagerTest, Passive_ActiveBMCReboot)
+{
+    TestScenarioConfig config{.bmcPosition = 1, .siblingRole = Role::Active};
+    setupTestScenario(config);
+
+    auto& services = mockProviders->getMockServices();
+    auto& sibling = mockProviders->getMockSibling();
+    auto& syncInterface = mockProviders->getMockSyncInterface();
+
+    // Redundancy starts enabled on the active sibling
+    ON_CALL(sibling, getRedundancyEnabled())
+        .WillByDefault(Return(std::make_optional(true)));
+    ON_CALL(sibling, getFailoversAllowed())
+        .WillByDefault(Return(std::make_optional(true)));
+    ON_CALL(sibling, getHostFailoversAllowed())
+        .WillByDefault(Return(std::make_optional(true)));
+    ON_CALL(sibling, getRole())
+        .WillByDefault(Return(std::make_optional(Role::Active)));
+
+    // Control sibling liveness and peer connection via flags
+    bool siblingAlive = true;
+    ON_CALL(sibling, alive()).WillByDefault([&siblingAlive]() {
+        return siblingAlive;
+    });
+
+    bool peerConnected = true;
+    ON_CALL(services, getPeerConnected()).WillByDefault([&peerConnected]() {
+        return peerConnected;
+    });
+
+    // Track doFullSync calls so the test can wait for the second one
+    int syncCount = 0;
+    ON_CALL(syncInterface, doFullSync()).WillByDefault([&syncCount]() {
+        ++syncCount;
+        return test_helpers::makeCompletedTask(true);
+    });
+
+    EXPECT_CALL(syncInterface, doFullSync()).Times(2);
+
+    // Count disableBackgroundSync calls: 2 on the way down (one from
+    // peerConnectedChange, one from siblingHealthChange), and possibly
+    // more if the peer-connected recovery also triggers stopSync.
+    int disableSyncCount = 0;
+    ON_CALL(syncInterface, disableBackgroundSync())
+        .WillByDefault([&disableSyncCount]() {
+            ++disableSyncCount;
+            return test_helpers::makeCompletedTask();
+        });
+    EXPECT_CALL(syncInterface, disableBackgroundSync()).Times(AtLeast(2));
+
+    EXPECT_CALL(services,
+                startUnit("obmc-bmc-passive.target", passiveTargetTimeout))
+        .Times(1);
+
+    manager =
+        std::make_unique<Manager>(ctx, std::move(mockProviders), hbInterval);
+
+    spawnFunc(
+        [this, &sibling, &services, &syncCount, &disableSyncCount,
+         &siblingAlive, &peerConnected]() -> sdbusplus::async::task<> {
+            using namespace std::chrono_literals;
+
+            co_await waitForProgressPoint(
+                ProgressPoint::passiveHandlerStartComplete, false);
+
+            // Initial full sync ran and redundancy is enabled
+            EXPECT_EQ(syncCount, 1);
+            auto enabledProps = activeRedundancyEnabledProps;
+            enabledProps.role = Role::Passive;
+            verifyRedundancyProps(manager->getRedundancyInterface(),
+                                  enabledProps);
+
+            // Active BMC reboots: peer connection drops, then heartbeat lost
+            peerConnected = false;
+            services.runPeerConnectedCallback(Role::Passive, false);
+
+            siblingAlive = false;
+            sibling.runHealthCallback(Role::Passive, false);
+
+            // Wait for both stopSync() calls to complete (one per callback)
+            auto deadline = std::chrono::steady_clock::now() + 1s;
+            while (disableSyncCount < 2)
+            {
+                if (std::chrono::steady_clock::now() >= deadline)
+                {
+                    ADD_FAILURE() << "Timed out waiting for stopSync calls";
+                    co_return;
+                }
+                co_await sdbusplus::async::sleep_for(ctx, 10ms);
+            }
+
+            // Active BMC comes back: heartbeat returns
+            siblingAlive = true;
+            peerConnected = true;
+            sibling.runHealthCallback(Role::Passive, true);
+
+            // Wait for the recovery doFullSync (syncCount==2) to complete
+            // before firing the peer callback, so fullSyncDone=true and
+            // peerConnectedChange's tryFullSync() returns early.
+            while (syncCount < 2)
+            {
+                if (std::chrono::steady_clock::now() >= deadline)
+                {
+                    ADD_FAILURE() << "Timed out waiting for second doFullSync";
+                    co_return;
+                }
+                co_await sdbusplus::async::sleep_for(ctx, 10ms);
+            }
+
+            // Peer reconnects — tryFullSync() skips startSync() because
+            // fullSyncDone is already true
+            services.runPeerConnectedCallback(Role::Passive, true);
+
+            // Passive should be back to fully redundant
+            verifyRedundancyProps(manager->getRedundancyInterface(),
+                                  enabledProps);
+
+            ctx.request_stop();
+        },
+        ctx);
+}
