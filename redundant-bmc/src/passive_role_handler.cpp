@@ -271,7 +271,7 @@ sdbusplus::async::task<> PassiveRoleHandler::tryFullSync()
 // NOLINTNEXTLINE
 sdbusplus::async::task<> PassiveRoleHandler::startSync()
 {
-    if (fullSyncDone)
+    if (fullSyncDone || providers.getSyncInterface().isFullSyncInProgress())
     {
         co_return;
     }
