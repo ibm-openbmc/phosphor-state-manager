@@ -192,7 +192,15 @@ void SiblingImpl::loadRedundancyProps(
     it = propertyMap.find("Role");
     if (it != propertyMap.end())
     {
+        auto old = redundancy.role;
         redundancy.role = std::get<Role>(it->second);
+        if (redundancy.role != old)
+        {
+            for (const auto& callback : std::ranges::views::values(roleCBs))
+            {
+                callback(redundancy.role);
+            }
+        }
     }
 
     it = propertyMap.find("ReasonsForNoRedundancy");
