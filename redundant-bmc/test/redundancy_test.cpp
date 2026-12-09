@@ -288,6 +288,7 @@ TEST(RedundancyTest, PassiveFailoverBlockedTest)
 {
     rbmc::fo_blocked::PassiveInput golden{
         .siblingAlive = true,
+        .siblingRole = rbmc::Role::Active,
         .siblingState = rbmc::BMCState::Ready,
         .redundancyEnabled = true,
         .state = rbmc::BMCState::Ready,
@@ -388,6 +389,26 @@ TEST(RedundancyTest, PassiveFailoverBlockedTest)
     {
         auto input = golden;
         input.siblingAlive = false;
+        input.lastKnownRedundancyEnabled = false;
+        EXPECT_EQ(rbmc::fo_blocked::getPassiveFailoverBlockedReason(input),
+                  rbmc::fo_blocked::Reason::siblingDeadButRedundancyNotEnabled);
+    }
+
+    // Sibling alive but passive, redundancy was enabled.  Its live values are
+    // ignored (they would be false), so use the last known value.
+    {
+        auto input = golden;
+        input.siblingRole = rbmc::Role::Passive;
+        input.redundancyEnabled = false;
+        input.failoversNotAllowed = true;
+        EXPECT_EQ(rbmc::fo_blocked::getPassiveFailoverBlockedReason(input),
+                  rbmc::fo_blocked::Reason::none);
+    }
+
+    // Sibling alive but passive, redundancy wasn't enabled
+    {
+        auto input = golden;
+        input.siblingRole = rbmc::Role::Passive;
         input.lastKnownRedundancyEnabled = false;
         EXPECT_EQ(rbmc::fo_blocked::getPassiveFailoverBlockedReason(input),
                   rbmc::fo_blocked::Reason::siblingDeadButRedundancyNotEnabled);

@@ -96,6 +96,8 @@ sdbusplus::async::task<> PassiveRoleHandler::start()
 
     setupSiblingHostFailoversAllowedWatch();
 
+    setupSiblingRoleWatch();
+
     setupSiblingHealthWatch();
 
     setupSiblingInCodeUpdateWatch();
@@ -165,9 +167,13 @@ void PassiveRoleHandler::setupSiblingHostFailoversAllowedWatch()
 
 void PassiveRoleHandler::siblingRedEnabledHandler(bool enable)
 {
-    // Mirror the property.  If the other BMC was also passive,
-    // the value would be false anyway.
-    redundancyInterface.redundancy_enabled(enable);
+    // Only mirror the property if the sibling is Active as only
+    // an active BMC is the source of this property.
+    if (providers.getSibling().getRole().value_or(Role::Unknown) ==
+        Role::Active)
+    {
+        redundancyInterface.redundancy_enabled(enable);
+    }
 
     // Kick off a full sync if possible
     ctx.spawn(tryFullSync());
@@ -175,15 +181,64 @@ void PassiveRoleHandler::siblingRedEnabledHandler(bool enable)
 
 void PassiveRoleHandler::siblingFailoversAllowedHandler(bool allowed)
 {
-    // Mirror the property.  If the other BMC was also passive,
-    // the value would be false anyway.
-    redundancyInterface.failovers_allowed(allowed);
+    // Only mirror the property if the sibling is Active.
+    if (providers.getSibling().getRole().value_or(Role::Unknown) ==
+        Role::Active)
+    {
+        redundancyInterface.failovers_allowed(allowed);
+    }
 }
 
 void PassiveRoleHandler::siblingHostFailoversAllowedHandler(bool allowed)
 {
-    // Mirror the property.
-    redundancyInterface.host_failovers_allowed(allowed);
+    // Only mirror the property if the sibling is Active.
+    if (providers.getSibling().getRole().value_or(Role::Unknown) ==
+        Role::Active)
+    {
+        redundancyInterface.host_failovers_allowed(allowed);
+    }
+}
+
+void PassiveRoleHandler::setupSiblingRoleWatch()
+{
+    providers.getSibling().addRoleCallback(Role::Passive, [this](Role role) {
+        siblingRoleHandler(role);
+    });
+}
+
+void PassiveRoleHandler::siblingRoleHandler(Role role)
+{
+    // The redundancy properties are not mirrored unless the sibling is
+    // Active, and if they were already at their default values when the
+    // sibling became Active there will be no more property changes.
+    if (role == Role::Active)
+    {
+        refreshSiblingRedundancyProps();
+    }
+}
+
+void PassiveRoleHandler::refreshSiblingRedundancyProps()
+{
+    auto& sibling = providers.getSibling();
+
+    auto sibRedEnabled = sibling.getRedundancyEnabled();
+    if (sibRedEnabled.has_value())
+    {
+        // Would do a full sync if redundancy is enabled
+        siblingRedEnabledHandler(sibRedEnabled.value());
+    }
+
+    auto sibAllowed = sibling.getFailoversAllowed();
+    if (sibAllowed.has_value())
+    {
+        siblingFailoversAllowedHandler(sibAllowed.value());
+    }
+
+    auto sibHostAllowed = sibling.getHostFailoversAllowed();
+    if (sibHostAllowed.has_value())
+    {
+        siblingHostFailoversAllowedHandler(sibHostAllowed.value());
+    }
 }
 
 void PassiveRoleHandler::setCUFOMode(bool value)
@@ -413,30 +468,11 @@ void PassiveRoleHandler::siblingHealthChange(bool alive)
 
     if (alive)
     {
-        auto& sibling = providers.getSibling();
-
         // Force a refresh of the redundancy properties here as they default
         // to false when the active starts up and may not change again.
-        auto sibRedEnabled = sibling.getRedundancyEnabled();
-        if (sibRedEnabled.has_value())
-        {
-            // Would do a full sync if redundancy is enabled
-            siblingRedEnabledHandler(sibRedEnabled.value());
-        }
+        refreshSiblingRedundancyProps();
 
-        auto sibAllowed = sibling.getFailoversAllowed();
-        if (sibAllowed.has_value())
-        {
-            siblingFailoversAllowedHandler(sibAllowed.value());
-        }
-
-        auto sibHostAllowed = sibling.getHostFailoversAllowed();
-        if (sibHostAllowed.has_value())
-        {
-            siblingHostFailoversAllowedHandler(sibHostAllowed.value());
-        }
-
-        auto sibCMInProgress = sibling.getCMInProgress();
+        auto sibCMInProgress = providers.getSibling().getCMInProgress();
         if (sibCMInProgress.has_value())
         {
             siblingCMInProgressHandler(sibCMInProgress.value());
@@ -471,6 +507,7 @@ auto PassiveRoleHandler::getFailoverBlockedReason(
 
     fo_blocked::PassiveInput input{
         .siblingAlive = sibling.alive(),
+        .siblingRole = sibling.getRole().value_or(Role::Unknown),
         .siblingState = sibling.getBMCState().value_or(BMCState::NotReady),
         .redundancyEnabled = sibling.getRedundancyEnabled().value_or(false),
         .state = bmcState,
