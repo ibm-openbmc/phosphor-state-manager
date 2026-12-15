@@ -3015,3 +3015,99 @@ TEST_F(ManagerTest, Passive_ActiveBMCReboot)
         },
         ctx);
 }
+
+/**
+ * @brief Test: The active BMC reboots and comes back as passive, as seen
+ *        from the passive BMC. Redundancy stays enabled on the passive BMC
+ *        since it only reads the redundancy properties from an active BMC.
+ *
+ *        This allows a failover to be done to get an active BMC back.
+ */
+TEST_F(ManagerTest, Passive_ActiveBMCRebootsIntoPassiveThenFailover)
+{
+    TestScenarioConfig config{.bmcPosition = 1, .siblingRole = Role::Active};
+    setupTestScenario(config);
+
+    auto& sibling = mockProviders->getMockSibling();
+
+    // The initial active BMC state.
+    struct SiblingState
+    {
+        bool alive = true;
+        Role role = Role::Active;
+        bool redEnabled = true;
+        bool failoversAllowed = true;
+        bool hostFailoversAllowed = true;
+    } sib;
+
+    ON_CALL(sibling, alive()).WillByDefault([&sib]() { return sib.alive; });
+
+    ON_CALL(sibling, getRole()).WillByDefault([&sib]() {
+        return sib.alive ? std::make_optional(sib.role) : std::nullopt;
+    });
+
+    ON_CALL(sibling, getRedundancyEnabled()).WillByDefault([&sib]() {
+        return sib.alive ? std::make_optional(sib.redEnabled) : std::nullopt;
+    });
+
+    ON_CALL(sibling, getFailoversAllowed()).WillByDefault([&sib]() {
+        return sib.alive ? std::make_optional(sib.failoversAllowed)
+                         : std::nullopt;
+    });
+
+    ON_CALL(sibling, getHostFailoversAllowed()).WillByDefault([&sib]() {
+        return sib.alive ? std::make_optional(sib.hostFailoversAllowed)
+                         : std::nullopt;
+    });
+
+    manager =
+        std::make_unique<Manager>(ctx, std::move(mockProviders), hbInterval);
+
+    spawnFunc(
+        [&]() -> sdbusplus::async::task<> {
+            co_await waitForProgressPoint(
+                ProgressPoint::passiveHandlerStartComplete, false);
+
+            // The active's values were mirrored
+            auto enabledProps = activeRedundancyEnabledProps;
+            enabledProps.role = Role::Passive;
+            verifyRedundancyProps(manager->getRedundancyInterface(),
+                                  enabledProps);
+
+            // The active BMC starts its reboot.
+            sib.alive = false;
+            sibling.runHealthCallback(Role::Passive, false);
+
+            // The last known values are kept
+            verifyRedundancyProps(manager->getRedundancyInterface(),
+                                  enabledProps);
+
+            // The rebooted BMC comes back passive due to an error so
+            // already has a role when the heartbeat/alive starts.
+            sib.alive = true;
+            sib.role = Role::Passive;
+            sib.redEnabled = false;
+            sib.failoversAllowed = false;
+            sib.hostFailoversAllowed = false;
+
+            sibling.runHealthCallback(Role::Passive, true);
+
+            // Still says redundancy is enabled since it will only
+            // update its values from an active BMC.
+            verifyRedundancyProps(manager->getRedundancyInterface(),
+                                  enabledProps);
+
+            // The failover isn't blocked
+            FailoverOptions options;
+            co_await manager->method_call(Manager::start_failover_t{},
+                                          Requester::Host, options);
+
+            co_await waitForProgressPoint(ProgressPoint::failoverComplete);
+
+            verifyRedundancyProps(manager->getRedundancyInterface(),
+                                  activeRedundancyEnabledProps);
+        },
+        ctx);
+
+    EXPECT_EQ(manager->getRedundancyInterface().role(), Role::Active);
+}

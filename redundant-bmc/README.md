@@ -482,6 +482,18 @@ The host may read its data from either BMC, so the passive BMC will mirror this
 field from the active BMC, similar to how it handles the other redundancy
 fields.
 
+### Mirroring the active BMC's redundancy properties
+
+The passive BMC mirrors the active BMC's `RedundancyEnabled`,
+`FailoversAllowed`, and `HostFailoversAllowed` properties, so that it has the
+last known values if the active BMC dies.
+
+It only mirrors them while the other BMC's role is `Active`. If the active BMC
+reboots and comes back as passive, for example because it lost its pairing, all
+of its redundancy properties will be false. The passive BMC ignores those values
+and keeps the last ones it mirrored so that a failover can still be done to get
+an active BMC back.
+
 ### Rejecting a failover request
 
 When the call is made to start the failover on the passive BMC, it will reject
@@ -493,13 +505,16 @@ the request if any of the following are true.
    - The `force` option was passed into the `StartFailover` method.
    - The active BMC is in the `Quiesced` state.
    - The host is requesting the failover and host failovers are allowed.
-1. The active BMC has no heartbeat and redundancy wasn't last known to be
-   enabled. If it was last known to be enabled, a failover is allowed so that
-   the remaining BMC can become active.
+1. The other BMC isn't an active BMC that is alive (could be dead or passive),
+   and redundancy wasn't last known to be enabled. If it was last known to be
+   enabled, a failover is allowed so that the remaining BMC can become active.
+   See [mirroring](#mirroring-the-active-bmcs-redundancy-properties) for how the
+   last known value is kept.
    - Exception: if the passive BMC is in
      [code update failover mode](#recovering-from-bad-code-updates) and `force`
      was passed, this check is bypassed.
-1. Redundancy is not enabled and the sibling is alive.
+1. Redundancy is not enabled on the other BMC, and it is alive and isn't
+   `Passive`.
    - Exception: if the passive BMC is in
      [code update failover mode](#recovering-from-bad-code-updates) and `force`
      was passed, this check is bypassed.

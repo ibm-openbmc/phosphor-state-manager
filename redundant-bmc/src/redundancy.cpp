@@ -170,7 +170,10 @@ namespace fo_blocked
 
 Reason getPassiveFailoverBlockedReason(const PassiveInput& input)
 {
-    if (input.siblingAlive)
+    // The sibling's redundancy values can only be trusted if it
+    // is alive and is an active BMC.  Otherwise fall into using
+    // the last known redundancy state.
+    if (input.siblingAlive && input.siblingRole != Role::Passive)
     {
         if (!input.redundancyEnabled)
         {
@@ -222,7 +225,8 @@ Reason getPassiveFailoverBlockedReason(const PassiveInput& input)
     }
     else
     {
-        // The active BMC isn't responding.  Use its last known value of
+        // The other BMC isn't responding (or is alive but passive, so its
+        // values can't be used).  Use its last known value of
         // RedundancyEnabled to decide if a failover is OK.  Not perfect, but
         // otherwise we could be stuck with 1 dead BMC and 1 passive BMC with no
         // way to fail over.
@@ -244,7 +248,7 @@ Reason getPassiveFailoverBlockedReason(const PassiveInput& input)
         }
 
         lg2::info(
-            "Sibling not alive but redundancy was last known to be enabled");
+            "Sibling dead or passive but redundancy was last known to be enabled");
 
         if (input.failoversNotAllowed)
         {

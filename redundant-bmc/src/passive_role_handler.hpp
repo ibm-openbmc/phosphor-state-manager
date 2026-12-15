@@ -81,8 +81,30 @@ class PassiveRoleHandler : public RoleHandler
      *        on the sibling's D-Bus interface changing.
      *
      * Will mirror the value on this BMC's Redundancy interface
+     * if the other BMC is Active.
      */
     void siblingRedEnabledHandler(bool enable);
+
+    /**
+     * @brief Setup watching the sibling BMC's Role D-Bus property.
+     */
+    void setupSiblingRoleWatch();
+
+    /**
+     * @brief Handler for the sibling's Role changing.
+     *
+     * If the sibling became Active, refreshes the mirrored
+     * redundancy properties as they may not change again.
+     *
+     * @param[in] role - The sibling's new role
+     */
+    void siblingRoleHandler(Role role);
+
+    /**
+     * @brief Re-runs the handlers for the sibling's redundancy
+     *        properties using their current values.
+     */
+    void refreshSiblingRedundancyProps();
 
     /**
      * @brief Setup watching the sibling BMC's
@@ -140,6 +162,7 @@ class PassiveRoleHandler : public RoleHandler
      *        on the sibling's D-Bus interface changing.
      *
      * Will mirror the value on this BMC's Redundancy interface
+     * if the other BMC is Active.
      */
     void siblingFailoversAllowedHandler(bool allowed);
 
@@ -148,6 +171,7 @@ class PassiveRoleHandler : public RoleHandler
      *        on the sibling's D-Bus interface changing.
      *
      * Will mirror the value on this BMC's Redundancy interface
+     * if the other BMC is Active.
      */
     void siblingHostFailoversAllowedHandler(bool allowed);
 

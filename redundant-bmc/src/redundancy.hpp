@@ -97,6 +97,7 @@ namespace fo_blocked
 struct PassiveInput
 {
     bool siblingAlive;
+    Role siblingRole;
     BMCState siblingState;
     bool redundancyEnabled;
     BMCState state;

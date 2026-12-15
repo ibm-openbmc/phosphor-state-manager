@@ -43,6 +43,7 @@ class Sibling
     using FailoversAllowedCallback = std::function<void(bool)>;
     using HostFailoversAllowedCallback = std::function<void(bool)>;
     using FailoverImminentCallback = std::function<void(bool)>;
+    using RoleCallback = std::function<void(Role)>;
     using InCodeUpdateCallback = std::function<void(bool)>;
     using CMInProgressCallback = std::function<void(bool)>;
 
@@ -244,6 +245,7 @@ class Sibling
         foImminentCBs.erase(role);
         inCodeUpdateCBs.erase(role);
         cmInProgressCBs.erase(role);
+        roleCBs.erase(role);
     }
 
     /**
@@ -347,6 +349,18 @@ class Sibling
         cmInProgressCBs.emplace(role, std::move(callback));
     }
 
+    /**
+     * @brief Adds a callback function to invoke when the sibling's
+     *        Role property changes
+     *
+     * @param[in] role - The role to register with
+     * @param[in] callback - The callback function
+     */
+    void addRoleCallback(Role role, RoleCallback callback)
+    {
+        roleCBs.emplace(role, std::move(callback));
+    }
+
   protected:
     /**
      * @brief Callbacks for RedundancyEnabled
@@ -387,5 +401,10 @@ class Sibling
      * @brief Callbacks for CMInProgress
      */
     std::map<Role, CMInProgressCallback> cmInProgressCBs;
+
+    /**
+     * @brief Callbacks for Role
+     */
+    std::map<Role, RoleCallback> roleCBs;
 };
 } // namespace rbmc
